@@ -1,0 +1,2 @@
+# Servidor MCP de QA (Reto 6). SDK oficial de Model Context Protocol para Python (v2: MCPServer).
+mcp==2.3.0

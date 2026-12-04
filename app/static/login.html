@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iniciar sesión — Portal de Transferencias</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body data-page="login">
+  <main class="card">
+    <h1>Portal de Transferencias Inmediatas</h1>
+    <form id="login-form" data-testid="login-form">
+      <label for="username">Usuario</label>
+      <input id="username" name="username" type="text" autocomplete="username"
+             data-testid="login-username" required>
+
+      <label for="password">Contraseña</label>
+      <input id="password" name="password" type="password" autocomplete="current-password"
+             data-testid="login-password" required>
+
+      <button id="login-submit" type="submit" data-testid="login-submit">Iniciar sesión</button>
+    </form>
+  </main>
+  <div id="toast-container" data-testid="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

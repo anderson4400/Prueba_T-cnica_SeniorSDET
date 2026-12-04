@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "qa-mcp-server": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["<RUTA_AL_REPO>/mcp_server/qa_mcp_server.py"],
+      "env": {
+        "QA_REPO_ROOT": "<RUTA_AL_REPO>",
+        "QA_DB_PATH": "<RUTA_AL_REPO>/data/sut.db",
+        "QA_REPORTS_ROOT": "<RUTA_AL_REPO>",
+        "QA_GATE_TIMEOUT_S": "120"
+      }
+    }
+  }
+}

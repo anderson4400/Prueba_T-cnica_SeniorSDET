@@ -1,0 +1,138 @@
+# OCI DevOps — Managed Build stage (Reto 4).
+# Cada step delega en oci/ci.sh (fuente única de verdad: la misma lógica corre en un runner
+# self-hosted sobre OCI Compute o en local con `bash oci/ci.sh all`).
+#
+# Configuración del Build Pipeline:
+#   - Imagen del runner: OL8_X86_64_STANDARD_10 (Docker incluido). Shape con ≥ 4 OCPU / 16 GB.
+#   - Parámetros del pipeline: OCIR_REPO (p. ej. iad.ocir.io/<namespace>/apap-qa), OCI_ARTIFACT_BUCKET.
+#   - El build pipeline pertenece al Dynamic Group `qa-build-pipelines`
+#     (ALL {resource.type = 'devopsbuildpipeline', resource.compartment.id = '<ocid>'}) con políticas para
+#     leer los secretos de Vault, escribir en el bucket de artefactos y gestionar repos de OCIR.
+#   - Un stage posterior "Deliver Artifacts" publica en OCIR las imágenes DOCKER_IMAGE de outputArtifacts.
+version: 0.1
+component: build
+timeoutInSeconds: 3600
+runAs: root
+shell: bash
+
+env:
+  variables:
+    # Placeholders: los sobrescriben los parámetros del Build Pipeline.
+    OCIR_REPO: "iad.ocir.io/<namespace>/apap-qa"
+    OCI_ARTIFACT_BUCKET: "qa-artifacts"
+    OCI_CLI_AUTH: "resource_principal"
+    COMPOSE_VERSION: "v2.40.3"
+    LOCUST_USERS: "10"
+    LOCUST_RUN_TIME: "30s"
+  # Secretos SOLO desde OCI Vault: el runner los resuelve con el resource principal del pipeline.
+  # Nunca aparecen en el repositorio ni en los logs del build.
+  vaultVariables:
+    JWT_SECRET: "ocid1.vaultsecret.oc1.iad.<jwt-secret-ocid>"
+    SEED_PASSWORD: "ocid1.vaultsecret.oc1.iad.<seed-password-ocid>"
+    UI_TEST_PASSWORD: "ocid1.vaultsecret.oc1.iad.<ui-test-password-ocid>"
+    PERF_USER_PASSWORD: "ocid1.vaultsecret.oc1.iad.<perf-user-password-ocid>"
+  exportedVariables:
+    - IMAGE_TAG
+    - BUILD_ID
+
+steps:
+  - type: Command
+    name: "Prepare runner"
+    timeoutInSeconds: 300
+    command: |
+      set -euo pipefail
+      cd "${OCI_PRIMARY_SOURCE_DIR}"
+      export IMAGE_TAG="$(git rev-parse --short=12 HEAD 2>/dev/null || echo "${OCI_BUILD_RUN_ID: -12}")"
+      export BUILD_ID="${OCI_BUILD_RUN_ID: -12}"
+      if ! docker compose version >/dev/null 2>&1; then
+        # docker compose v2 fijado por versión y verificado por checksum (sin `curl | sh`).
+        dest=/usr/local/lib/docker/cli-plugins; mkdir -p "$dest"
+        base="https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}"
+        curl -fsSLo "$dest/docker-compose" "$base/docker-compose-linux-x86_64"
+        curl -fsSLo /tmp/compose.sha256 "$base/docker-compose-linux-x86_64.sha256"
+        (cd "$dest" && sed 's#\*\?docker-compose-linux-x86_64#docker-compose#' /tmp/compose.sha256 | sha256sum -c -)
+        chmod +x "$dest/docker-compose"
+      fi
+      docker compose version
+      echo "IMAGE_TAG=${IMAGE_TAG} BUILD_ID=${BUILD_ID}"
+
+  - type: Command
+    name: "Lint & Static Checks"
+    timeoutInSeconds: 900
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh lint
+    onFailure:
+      - type: Command
+        timeoutInSeconds: 600
+        command: |
+          cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh publish; bash oci/ci.sh upload; bash oci/ci.sh down
+
+  - type: Command
+    name: "Build & Start SUT (healthcheck)"
+    timeoutInSeconds: 900
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh build-sut
+    onFailure:
+      - type: Command
+        timeoutInSeconds: 600
+        command: |
+          cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh publish; bash oci/ci.sh upload; bash oci/ci.sh down
+
+  - type: Command
+    name: "Playwright API + E2E headless (paralelo)"
+    timeoutInSeconds: 1200
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh playwright
+    onFailure:
+      - type: Command
+        timeoutInSeconds: 600
+        command: |
+          cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh publish; bash oci/ci.sh upload; bash oci/ci.sh down
+
+  - type: Command
+    name: "Locust Smoke Load Test + SLO Gate"
+    timeoutInSeconds: 900
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh locust
+    onFailure:
+      - type: Command
+        timeoutInSeconds: 600
+        command: |
+          cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh publish; bash oci/ci.sh upload; bash oci/ci.sh down
+
+  - type: Command
+    name: "AI Harness & MCP Contract Gate"
+    timeoutInSeconds: 900
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh harness
+    onFailure:
+      - type: Command
+        timeoutInSeconds: 600
+        command: |
+          cd "${OCI_PRIMARY_SOURCE_DIR}" && bash oci/ci.sh publish; bash oci/ci.sh upload; bash oci/ci.sh down
+
+  - type: Command
+    name: "Publish Artifacts (JUnit, Playwright HTML/traces, Locust CSV/HTML)"
+    timeoutInSeconds: 600
+    command: |
+      cd "${OCI_PRIMARY_SOURCE_DIR}"
+      bash oci/ci.sh publish
+      bash oci/ci.sh upload
+      bash oci/ci.sh down
+
+outputArtifacts:
+  - name: qa-reports
+    type: BINARY
+    location: ${OCI_PRIMARY_SOURCE_DIR}/ci-artifacts/qa-reports.tar.gz
+  - name: sut-image
+    type: DOCKER_IMAGE
+    location: ${OCIR_REPO}/sut:${IMAGE_TAG}
+  - name: playwright-image
+    type: DOCKER_IMAGE
+    location: ${OCIR_REPO}/playwright:${IMAGE_TAG}
+  - name: locust-image
+    type: DOCKER_IMAGE
+    location: ${OCIR_REPO}/locust:${IMAGE_TAG}
+  - name: harness-image
+    type: DOCKER_IMAGE
+    location: ${OCIR_REPO}/harness:${IMAGE_TAG}

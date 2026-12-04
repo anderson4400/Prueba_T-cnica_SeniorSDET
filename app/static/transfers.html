@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transferencias — Portal de Transferencias</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body data-page="transfers">
+  <header class="topbar">
+    <h1>Transferencias Inmediatas</h1>
+    <button id="logout" type="button" data-testid="logout">Cerrar sesión</button>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <h2>Nueva transferencia</h2>
+      <form id="transfer-form" data-testid="transfer-form">
+        <label for="from-account">Cuenta origen</label>
+        <select id="from-account" name="from_account" data-testid="transfer-from" required></select>
+
+        <label for="to-account">Cuenta destino</label>
+        <input id="to-account" name="to_account" type="text" placeholder="DO-2002"
+               data-testid="transfer-to" required>
+
+        <label for="amount">Monto</label>
+        <input id="amount" name="amount" type="text" inputmode="decimal" placeholder="250.50"
+               data-testid="transfer-amount" required>
+
+        <label for="currency">Moneda</label>
+        <input id="currency" name="currency" type="text" readonly
+               data-testid="transfer-currency">
+
+        <button id="transfer-submit" type="submit" data-testid="transfer-submit">Enviar transferencia</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Saldo disponible</h2>
+      <p class="balance" data-testid="balance-value">—</p>
+
+      <h2>Transacciones recientes</h2>
+      <table data-testid="history-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Origen</th>
+            <th>Destino</th>
+            <th>Monto</th>
+            <th>Comisión</th>
+            <th>Moneda</th>
+            <th>Fecha</th>
+          </tr>
+        </thead>
+        <tbody id="history-body" data-testid="history-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <div id="toast-container" data-testid="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

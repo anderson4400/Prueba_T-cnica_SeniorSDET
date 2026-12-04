@@ -1,0 +1,28 @@
+{
+  "name": "reto2-e2e-api-datos-playwright",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reto 2 (APAP Senior SDET) — Automatización E2E, API y Datos con Playwright + TypeScript + better-sqlite3 + decimal.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:e2e": "playwright test --project=e2e-ui",
+    "test:api": "playwright test --project=api-db",
+    "test:parallel": "playwright test --workers=4",
+    "test:headed": "playwright test --project=e2e-ui --headed",
+    "test:ci": "playwright test --workers=4",
+    "install:browsers": "playwright install chromium",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "decimal.js": "^10.6.0",
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3"
+  }
+}

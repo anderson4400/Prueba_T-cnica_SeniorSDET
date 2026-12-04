@@ -1,0 +1,7 @@
+# Herramientas del AI Harness (Reto 5): gate estático + smoke + evals.
+-r requirements.txt
+ruff==0.17.6
+pytest==9.2.0
+jsonschema==4.26.0
+httpx==0.29.0
+mcp==2.3.0

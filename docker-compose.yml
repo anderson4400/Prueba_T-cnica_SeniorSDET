@@ -1,0 +1,93 @@
+# Imágenes con nombre: con OCIR_REPO=<region>.ocir.io/<namespace>/apap-qa e IMAGE_TAG=<commit>,
+# `docker compose build` produce las imágenes que el pipeline publica en OCIR (ver oci/).
+# Sin container_name fijo: cada build de CI usa su propio COMPOSE_PROJECT_NAME (red y volumen aislados).
+services:
+  sut:
+    build: .
+    image: ${OCIR_REPO:-apap-qa}/sut:${IMAGE_TAG:-local}
+    ports:
+      # SUT_PUBLISH=127.0.0.1::8000 → puerto aleatorio en loopback (builds en paralelo en un runner)
+      - "${SUT_PUBLISH:-8000:8000}"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-60}
+      SEED_USERNAME: ${SEED_USERNAME:-demo_user}
+      SEED_PASSWORD: ${SEED_PASSWORD:-Demo1234!}
+      DB_PATH: /app/data/sut.db
+    volumes:
+      - sut-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # Suite Playwright (Reto 2). Comparte el volumen sut-data con el SUT para
+  # verificar en el MISMO SQLite que usa el servicio en ejecución.
+  playwright:
+    build: "./Automatización E2E, API y Datos con Playwright-2"
+    image: ${OCIR_REPO:-apap-qa}/playwright:${IMAGE_TAG:-local}
+    profiles: ["tests"]
+    depends_on:
+      sut:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://sut:8000
+      API_BASE_URL: http://sut:8000
+      DB_PATH: /sut-data/sut.db
+      TEST_USER: ${SEED_USERNAME:-demo_user}
+      TEST_PASSWORD: ${SEED_PASSWORD:-Demo1234!}
+      UI_TEST_PASSWORD: ${UI_TEST_PASSWORD:-Ui-Worker-Local-2026!}
+      CI: "true"
+      PW_VIDEO: ${PW_VIDEO:-retain-on-failure}
+    volumes:
+      - sut-data:/sut-data
+      - "./Automatización E2E, API y Datos con Playwright-2/playwright-report:/tests/playwright-report"
+      - "./Automatización E2E, API y Datos con Playwright-2/test-results:/tests/test-results"
+      - "./Automatización E2E, API y Datos con Playwright-2/results:/tests/results"
+
+  # Prueba de carga Locust (Reto 3). Headless; sale con código != 0 si falla
+  # algún SLO o la verificación de integridad en SQLite.
+  locust:
+    build: ./performance
+    image: ${OCIR_REPO:-apap-qa}/locust:${IMAGE_TAG:-local}
+    profiles: ["tests"]
+    depends_on:
+      sut:
+        condition: service_healthy
+    environment:
+      TARGET_HOST: http://sut:8000
+      LOCUST_USERS: ${LOCUST_USERS:-20}
+      LOCUST_SPAWN_RATE: ${LOCUST_SPAWN_RATE:-5}
+      LOCUST_RUN_TIME: ${LOCUST_RUN_TIME:-1m}
+      DB_PATH: /sut-data/sut.db
+      PERF_USER_POOL: ${PERF_USER_POOL:-10}
+      PERF_USER_PASSWORD: ${PERF_USER_PASSWORD:-Perf-Load-Local-2026!}
+      SLO_P95_MS: ${SLO_P95_MS:-500}
+      SLO_MAX_ERROR_RATE: ${SLO_MAX_ERROR_RATE:-0.01}
+      REPORT_DIR: /perf/reports
+    volumes:
+      - sut-data:/sut-data
+      - ./performance/reports:/perf/reports
+
+  # AI Harness (Reto 5) + MCP (Reto 6): gate, evals del clasificador y tests del servidor MCP.
+  harness:
+    build:
+      context: .
+      dockerfile: scripts/harness.Dockerfile
+    image: ${OCIR_REPO:-apap-qa}/harness:${IMAGE_TAG:-local}
+    profiles: ["tests"]
+    depends_on:
+      sut:
+        condition: service_healthy
+    environment:
+      EVAL_TARGET_URL: http://sut:8000
+      EVAL_MAX_LATENCY_MS: ${EVAL_MAX_LATENCY_MS:-300}
+      EVAL_MIN_ACCURACY: ${EVAL_MIN_ACCURACY:-0.85}
+    volumes:
+      - ./reports:/repo/reports
+
+volumes:
+  sut-data:
